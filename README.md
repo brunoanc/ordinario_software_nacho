@@ -25,7 +25,7 @@ Abre [Swagger](http://127.0.0.1:8010/docs) o usa Postman.
 1. Envía `POST /auth/register` con el cuerpo de ejemplo. Si ese correo ya existe, cambia la dirección o pasa al login.
 2. Envía `POST /auth/login` con el mismo cuerpo. La respuesta incluye `access_token` y `expires_in` en segundos.
 3. Envía `GET /auth/me` con el JWT en `Authorization: Bearer <access_token>`. En Swagger, pega el token en **Authorize**.
-4. Envía `POST /pet` sin cuerpo para crear a Nacho. Un segundo intento con la misma cuenta devuelve `409`.
+4. Envía `POST /pet` con `{"name": "Luna"}` para elegir el nombre. Si omites el nombre o el cuerpo, la mascota se llama Nacho. El nombre admite de 1 a 30 caracteres tras quitar los espacios de los extremos. Un segundo intento con la misma cuenta devuelve `409`.
 5. Envía `GET /pet` para consultar el estado de Nacho tras aplicar el tiempo pendiente. Si aún no tienes mascota, la API devuelve `404`.
 6. Envía `POST /pet/care` con un cuerpo como `{"action": "feed"}`. La respuesta muestra el estado después del cuidado.
 7. Envía `PATCH /pet` con `{"name": "Nachito"}` para cambiar el nombre. Acepta de 1 a 30 caracteres tras quitar los espacios de los extremos.

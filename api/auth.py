@@ -9,10 +9,32 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from firebase_admin import auth, exceptions
 from pydantic import BaseModel, EmailStr, Field, SecretStr, ValidationError
 
+from api.errors import (
+    ErrorResponse,
+    ValidationErrorResponse,
+    bearer_auth_response_headers,
+    error_response,
+    invalid_session_response,
+    malformed_body_response,
+)
+
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 bearer = HTTPBearer(auto_error=False)
 bearer_header = {"WWW-Authenticate": "Bearer"}
+
+authentication_unavailable_response = error_response("Firebase Authentication is temporarily unavailable.")
+credential_error_responses = {
+    400: malformed_body_response,
+    422: {
+        "description": "The request body, email, or password is invalid.",
+        "model": ErrorResponse | ValidationErrorResponse,
+    },
+    429: error_response("There have been too many attempts. Try again later."),
+    502: error_response("Firebase Authentication returned an unexpected response or could not complete the request."),
+    503: authentication_unavailable_response,
+}
+session_error_responses = {401: invalid_session_response, 503: authentication_unavailable_response}
 
 
 class Login(BaseModel):
@@ -108,26 +130,39 @@ def current_account(
     return Account(uid=claims["uid"], email=claims["email"])
 
 
-@router.post("/register", status_code=201)
+@router.post(
+    "/register",
+    status_code=201,
+    responses={**credential_error_responses, 409: error_response("The email is already registered.")},
+)
 def register(data: Registration, request: Request) -> Account:
     account = firebase_account(request, "signUp", data)
     return Account(uid=account.uid, email=account.email)
 
 
-@router.post("/login")
+@router.post(
+    "/login",
+    responses={
+        **credential_error_responses,
+        401: {
+            **error_response("The email or password is incorrect, or the account is disabled."),
+            "headers": bearer_auth_response_headers,
+        },
+    },
+)
 def login(data: Login, request: Request, response: Response) -> Session:
     account = firebase_account(request, "signInWithPassword", data)
     response.headers["Cache-Control"] = "no-store"
     return Session(access_token=account.id_token, expires_in=account.expires_in)
 
 
-@router.get("/me")
+@router.get("/me", responses=session_error_responses)
 def me(account: Annotated[Account, Depends(current_account)], response: Response) -> Account:
     response.headers["Cache-Control"] = "no-store"
     return account
 
 
-@router.post("/logout", status_code=204)
+@router.post("/logout", status_code=204, responses=session_error_responses)
 async def logout(account: Annotated[Account, Depends(current_account)], request: Request) -> Response:
     firebase = request.app.state.firebase
 

@@ -39,6 +39,7 @@ def test_one_pet_per_account_and_no_cross_account_access(client):
     second_creation = client.post("/pet", headers=second_headers, params=other_uid, json=other_uid)
     assert second_creation.status_code == 201
     second_pet = second_creation.json()
+    assert second_pet["name"] == "Nacho"
     assert second_pet["last_simulated_at"] != first_pet["last_simulated_at"]
 
     first_read = client.get("/pet", headers=first_headers, params={"uid": second_uid})
@@ -47,6 +48,31 @@ def test_one_pet_per_account_and_no_cross_account_access(client):
     assert first_read.json() == first_pet
     assert second_read.json() == second_pet
     assert client.post("/pet", headers=second_headers).status_code == 409
+
+
+def test_create_pet_validates_and_saves_a_custom_name(client):
+    uid, headers = register_and_login(client)
+
+    for name in ("", "  ", "x" * 31, None, 123):
+        invalid = client.post("/pet", headers=headers, json={"name": name})
+        assert invalid.status_code == 422
+        assert invalid.json()["detail"][0]["loc"] == ["body", "name"]
+
+    malformed = client.post("/pet", headers={**headers, "Content-Type": "application/json"}, content=b"\xff")
+    assert malformed.status_code == 400
+    assert client.get("/pet", headers=headers).status_code == 404
+
+    created = client.post("/pet", headers=headers, json={"name": " Luna "})
+    assert created.status_code == 201
+    assert created.json()["name"] == "Luna"
+    assert client.get("/pet", headers=headers).json() == created.json()
+    assert client.app.state.firebase.db.document("pets", uid).get().to_dict()["name"] == "Luna"
+    assert client.post("/pet", headers=headers, json={"name": "Otro"}).status_code == 409
+
+    _, default_headers = register_and_login(client)
+    default = client.post("/pet", headers=default_headers, json={})
+    assert default.status_code == 201
+    assert default.json()["name"] == "Nacho"
 
 
 def test_care_persists_for_authenticated_account_only(client):

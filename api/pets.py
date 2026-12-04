@@ -1,19 +1,36 @@
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from google.api_core.exceptions import Aborted, AlreadyExists, GoogleAPIError
 from google.cloud.firestore import SERVER_TIMESTAMP, DocumentReference, Query, Transaction, transactional
 from google.cloud.firestore import Client as Firestore
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from api.auth import Account, current_account
+from api.errors import (
+    error_response,
+    invalid_session_response,
+    malformed_body_response,
+    validation_error_response,
+)
 
 
-router = APIRouter(prefix="/pet", tags=["pet"])
+router = APIRouter(
+    prefix="/pet",
+    tags=["pet"],
+    responses={
+        401: invalid_session_response,
+        503: error_response("Authentication or storage is temporarily unavailable. Try again later."),
+    },
+)
+
+PetName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
 Level = Annotated[int, Field(ge=0, le=100)]
 CareAction = Literal["feed", "sleep", "wake", "clean", "play"]
+DEFAULT_PET_NAME = "Nacho"
 SIMULATION_INTERVAL = timedelta(minutes=15)
+pet_not_found_response = error_response("The authenticated account does not have a pet.")
 
 
 class Pet(BaseModel):
@@ -33,10 +50,17 @@ class CareRequest(BaseModel):
     action: CareAction
 
 
+class CreatePet(BaseModel):
+    name: PetName = Field(
+        default=DEFAULT_PET_NAME,
+        description="Pet name after trimming leading and trailing spaces.",
+    )
+
+
 class RenamePet(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
+    name: PetName
 
 
 class CareEvent(BaseModel):
@@ -134,14 +158,32 @@ def update_pet(db: Firestore, uid: str, *, action: CareAction | None = None, nam
         raise HTTPException(503, "The pet was updated concurrently. Try again.") from None
 
 
-@router.post("", status_code=201)
+@router.post(
+    "",
+    status_code=201,
+    description="Create a pet for the authenticated account. Omit the body or name to use Nacho.",
+    responses={
+        400: malformed_body_response,
+        409: error_response("The authenticated account already has a pet."),
+        422: validation_error_response,
+    },
+)
 def create_pet(
     account: Annotated[Account, Depends(current_account)],
     request: Request,
     response: Response,
+    data: Annotated[
+        CreatePet | None,
+        Body(
+            openapi_examples={
+                "default": {"summary": "Use the default name", "value": {}},
+                "custom": {"summary": "Choose a name", "value": {"name": "Luna"}},
+            },
+        ),
+    ] = None,
 ) -> Pet:
     pet = Pet(
-        name="Nacho",
+        name=data.name if data is not None else DEFAULT_PET_NAME,
         hunger=20,
         energy=80,
         hygiene=80,
@@ -163,7 +205,7 @@ def create_pet(
     return pet
 
 
-@router.get("")
+@router.get("", responses={404: pet_not_found_response})
 def get_pet(
     account: Annotated[Account, Depends(current_account)],
     request: Request,
@@ -174,7 +216,15 @@ def get_pet(
     return pet
 
 
-@router.post("/care")
+@router.post(
+    "/care",
+    responses={
+        400: malformed_body_response,
+        404: pet_not_found_response,
+        409: error_response("Playing requires the pet to be awake and have at least 15 energy."),
+        422: validation_error_response,
+    },
+)
 def care_for_pet(
     care: CareRequest,
     account: Annotated[Account, Depends(current_account)],
@@ -186,7 +236,14 @@ def care_for_pet(
     return pet
 
 
-@router.patch("")
+@router.patch(
+    "",
+    responses={
+        400: malformed_body_response,
+        404: pet_not_found_response,
+        422: validation_error_response,
+    },
+)
 def rename_pet(
     data: RenamePet,
     account: Annotated[Account, Depends(current_account)],
@@ -198,7 +255,7 @@ def rename_pet(
     return pet
 
 
-@router.get("/history")
+@router.get("/history", responses={404: pet_not_found_response})
 def get_care_history(
     account: Annotated[Account, Depends(current_account)],
     request: Request,
