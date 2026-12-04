@@ -1,0 +1,19 @@
+[project]
+name = "nacho"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "firebase-admin",
+    "google-api-core",
+    "google-cloud-firestore",
+    "httpx",
+    "pydantic[email]",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["api/tests"]
