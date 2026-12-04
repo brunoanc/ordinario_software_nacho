@@ -164,8 +164,8 @@ resource "google_cloud_run_v2_service" "nacho" {
   }
 
   lifecycle {
-    # GitHub Actions owns the image after the first deployment.
-    ignore_changes = [template[0].containers[0].image]
+    # GitHub Actions updates the image and gcloud metadata.
+    ignore_changes = [client, client_version, template[0].containers[0].image]
   }
 
   depends_on = [
