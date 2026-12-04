@@ -3,3 +3,10 @@ __pycache__/
 .pytest_cache/
 *-debug.log
 .env
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+gha-creds-*.json

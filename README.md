@@ -60,3 +60,7 @@ La API procesa los intervalos completos al consultar a Nacho o antes de aplicar 
 ## Pruebas
 
 Con los emuladores activos, ejecuta `uv run --locked python -m pytest`. Las pruebas cubren autenticación y cierre de sesiones, cuidados, historial, aislamiento entre cuentas y la simulación ante solicitudes simultáneas.
+
+## Desplegar en Google Cloud
+
+[Terraform y GitHub Actions](infra/README.md) describe la preparación del proyecto y la publicación de la API en Cloud Run.
